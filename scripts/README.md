@@ -232,6 +232,7 @@ One row per classified record.
 | `assembly` | EsViritu `Assembly` identifier (empty for FN). |
 | `read_count` | EsViritu read count (0 for FN). |
 | `status` | `TP`, `FP`, `FN`, or `CROSSHIT`. |
+| `panel_remap_from` | Accession-resolved taxid that was replaced by a panel taxid through the species match (blank when not remapped or when the panel rule is off). |
 
 ### `esviritu_sim_evaluation_per_dataset.tsv`
 
@@ -332,6 +333,7 @@ Table files with no rows are not written (the writer skips empty tables). In pra
 | `--nice N` | none | Run EsViritu under `nice`. |
 | `--eval-min-reads N` | `1` | Passed to the evaluator as `--min-reads`. |
 | `--panel-file PATH` | required (unless `--dry-run`) | Panel table (`viral_assess.tsv`) passed to the evaluator as `--panel-file`. The run stops before any work if it is missing. |
+| `--no-panel-rule` | off | Skip the panel taxid rule (sensitivity run). Metadata records `panel_rule` as `on` or `off`. |
 | `--eval-only` | off | Evaluate existing outputs without running EsViritu. |
 | `--plots` / `--no-plots` | plots on | Enable/disable evaluation plots. |
 | `--keep-temp` | off | Pass `--keep` to EsViritu. |

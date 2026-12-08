@@ -158,7 +158,7 @@ def get_args():
         "--recall_model_interface",
         type=str,
         default="xgb",
-        help="Model interface: 'xgb' (XGBoost multi-output), 'morf' (RF multi-output), 'moxgb_optimized', 'morf_optimized', 'monn_optimized', 'direct' (RF cutoff classifier), 'direct_xgb' (DirectXGB regressor), 'gp_clf' (GP+CLF)",
+        help="Recall model: 'xgb' (XGBoost multi-output), 'direct_xgb' (DirectXGB regressor), 'gp_clf' (GP+CLF)",
     )
     parser.add_argument(
         "--composition_model_interface",
@@ -217,7 +217,7 @@ def get_args():
         action="store_true",
         default=True,
         help="Train the recall model and report recall summaries only on datasets passing the "
-        "assembly-completeness gate (at most --max-missing-refs-pct% of detected references "
+        "assembly-completeness gate (at most --max-missing-refs-pct%% of detected references "
         "with uniq_reads>=--min-uniq-reads lack a matched assembly). "
         "Precision/cross-hit/composition stay on all datasets. Default: on.",
     )

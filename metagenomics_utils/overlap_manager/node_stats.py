@@ -73,7 +73,7 @@ def id_crosshit(
     if len(best_match_taxid) > 0:
         best_match_taxid = best_match_taxid[0]
         score, level = ncbi_wrapper.compare_lineages_relative(best_match_taxid, row["taxid"])
-        if best_match_dist < cross_hit_threshold:
+        if not ncbi_wrapper.level_is_below(level, ncbi_wrapper.TAX_SPECIES):
             row["is_crosshit"] = True
         row["cross_hit_match"] = best_match_taxid
         row["crosshit_match_score"] = score
@@ -341,6 +341,7 @@ def _finalize_m_stats(m_stats, filter_no_leaf):
         m_stats["best_match_taxid"].isna()
         | (~m_stats["best_match_is_best"] & ~m_stats["is_crosshit"])
     )
+    m_stats["closest_taxid"] = m_stats["cross_hit_match"].where(m_stats["is_trash"])
 
     # move total_uniq_reads to last column
     cols = m_stats.columns.tolist()

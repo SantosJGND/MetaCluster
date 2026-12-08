@@ -232,6 +232,7 @@ def apply_panel_rule(rows, panel, panel_by_species, counts):
     """
     for row in rows:
         pt = row.get('pred_taxid')
+        row['panel_remap_from'] = ''
         if pt and pt in panel:
             counts['accession_taxid_in_panel'] += 1
             continue
@@ -452,6 +453,7 @@ def classify_dataset(ds, gt, tax_info, rows, min_reads):
             records.append({
                 'dataset': ds, 'taxid': ';'.join(gt_by_species[sp]), 'order': tax_info[first_gt]['order'],
                 'species': sp, 'assembly': r['assembly'], 'read_count': r['read_count'], 'status': 'CROSSHIT',
+                'panel_remap_from': r.get('panel_remap_from', ''),
             })
 
     for t in sorted(gt):
@@ -461,12 +463,14 @@ def classify_dataset(ds, gt, tax_info, rows, min_reads):
             'dataset': ds, 'taxid': t, 'order': tax_info.get(t, {}).get('order'),
             'species': sp or '', 'assembly': best['assembly'] if best else '',
             'read_count': best['read_count'] if best else 0, 'status': 'TP' if best else 'FN',
+            'panel_remap_from': best.get('panel_remap_from', '') if best else '',
         })
 
     for r in unmatched:
         records.append({
             'dataset': ds, 'taxid': '', 'order': r.get('order'), 'species': r.get('species') or '',
             'assembly': r['assembly'], 'read_count': r['read_count'], 'status': 'FP',
+            'panel_remap_from': r.get('panel_remap_from', ''),
         })
     return records
 
@@ -533,6 +537,7 @@ def main():
     p.add_argument('--datasets', help='comma separated')
     p.add_argument('--datasets-file')
     p.add_argument('--min-reads', type=float, default=1.0)
+    p.add_argument('--no-panel-rule', action='store_true', help='skip the panel taxid rule (sensitivity run)')
     p.add_argument('--panel-file', required=True, help='viral panel table (viral_assess.tsv); its taxid column drives the panel rule')
     p.add_argument('--plots', action='store_true')
     p.add_argument('--no-plots', action='store_true')
@@ -580,9 +585,15 @@ def main():
         if sp:
             panel_by_species.setdefault(sp, t)
     panel_counts = defaultdict(int)
-    for rows in rows_by_ds.values():
-        apply_panel_rule(rows, panel, panel_by_species, panel_counts)
-    logger.info(f'panel taxid rule: {dict(sorted(panel_counts.items()))}')
+    panel_rule_on = not args.no_panel_rule
+    if panel_rule_on:
+        for rows in rows_by_ds.values():
+            apply_panel_rule(rows, panel, panel_by_species, panel_counts)
+    else:
+        for rows in rows_by_ds.values():
+            for row in rows:
+                row['panel_remap_from'] = ''
+    logger.info(f'panel taxid rule ({"on" if panel_rule_on else "off"}): {dict(sorted(panel_counts.items()))}')
     for rows in rows_by_ds.values():
         for row in rows:
             info = tax_info.get(row['pred_taxid'], {}) if row.get('pred_taxid') else {}
@@ -664,6 +675,7 @@ def main():
         'panel_file': os.path.basename(args.panel_file),
         'n_panel_taxids': len(panel),
         'panel_taxid_rule': dict(sorted(panel_counts.items())),
+        'panel_rule': 'on' if panel_rule_on else 'off',
         'metric_definitions': {
             'precision': 'TP/(TP+FP)',
             'precision_strict': 'TP/(TP+FP+CROSSHIT)',

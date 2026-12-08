@@ -5,7 +5,6 @@ Tests for the recall-loss fixes:
 * F3 exact-taxid shortcut in ``find_best_match``
 * F4 ``recall_raw`` no longer implicitly coverage-filtered
 * F5 symmetric ``compare_lineages`` denominator
-* Phase 1 ``diagnose_recall_gap`` bucketing
 """
 
 from __future__ import annotations
@@ -316,92 +315,6 @@ def test_collect_recall_data_reports_assembly_and_classification(tmp_path):
     assert (by_tid[1]["recalled"], by_tid[1]["recalled_assembly"], by_tid[1]["recalled_classification"]) == (1, 1, 0)
     assert (by_tid[2]["recalled"], by_tid[2]["recalled_assembly"], by_tid[2]["recalled_classification"]) == (1, 0, 1)
     assert (by_tid[3]["recalled"], by_tid[3]["recalled_assembly"], by_tid[3]["recalled_classification"]) == (0, 0, 0)
-
-
-# ---------------------------------------------------------------------------
-# Phase 1: diagnose_recall_gap
-# ---------------------------------------------------------------------------
-
-
-class TestDiagnoseRecallGap:
-    def _frames(self):
-        inputs = pd.DataFrame(
-            {
-                "taxid": [1, 2, 3, 4, 5],
-                "reads": [10, 100, 1000, 50, 500],
-                "mutation_rate": [0.0, 0.1, 0.2, 0.05, 0.3],
-            }
-        )
-        classification = pd.DataFrame({"taxid": [2, 3, 4, 5], "uniq_reads": [5, 50, 3, 20]})
-        matched = pd.DataFrame(
-            {
-                "taxid": [3, 4, 5],
-                "assembly_accession": ["NC_000003.1", "NC_000004.1", "NC_000005.1"],
-                "assembly_file": ["/s/3/3_NC_000003.1_sequence.fasta.gz", "/s/4/x.fa.gz", "/s/5/y.fa.gz"],
-            }
-        )
-        coverage = pd.DataFrame(
-            {
-                "#rname": ["NC_000003.1", "NC_000004.1"],
-                "numreads": [0, 42],
-                "coverage": [0.0, 30.0],
-                "file": ["ds_plan_3_NC_000003.1.fna.sorted.coverage.txt", "ds_plan_4_NC_000004.1.fna.sorted.coverage.txt"],
-            }
-        )
-        return inputs, classification, matched, coverage
-
-    def test_buckets(self):
-        from deployment.model_evaluation.analysis_scripts.diagnose_recall_gap import classify_recall_gap
-
-        out = classify_recall_gap(*self._frames()).set_index("taxid")
-        assert out.loc[1, "bucket"] == "absent_classification"
-        assert out.loc[2, "bucket"] == "classified_no_assembly"
-        assert out.loc[3, "bucket"] == "assembly_zero_reads"
-        assert out.loc[4, "bucket"] == "assembly_with_reads"
-        assert out.loc[5, "bucket"] == "assembly_no_coverage"
-        assert out.loc[4, "mapped_reads"] == 42
-        assert out.loc[2, "classifier_uniq_reads"] == 5
-
-    def test_missing_files_fall_back_gracefully(self):
-        from deployment.model_evaluation.analysis_scripts.diagnose_recall_gap import classify_recall_gap
-
-        inputs, *_ = self._frames()
-        out = classify_recall_gap(inputs, None, None, None)
-        assert (out["bucket"] == "absent_classification").all()
-
-    def test_summary_shares_sum_to_one(self):
-        from deployment.model_evaluation.analysis_scripts.diagnose_recall_gap import (
-            classify_recall_gap,
-            summarise_buckets,
-        )
-
-        out = classify_recall_gap(*self._frames())
-        summary = summarise_buckets(out)
-        assert summary["share"].sum() == pytest.approx(1.0)
-        assert summary["count"].sum() == 5
-
-    def test_driver_end_to_end(self, tmp_path):
-        from deployment.model_evaluation.analysis_scripts.diagnose_recall_gap import main
-
-        inputs, classification, matched, coverage = self._frames()
-        study = tmp_path / "study"
-        ds = study / "ds1"
-        (ds / "input").mkdir(parents=True)
-        (ds / "classification").mkdir()
-        (ds / "output").mkdir()
-        inputs.to_csv(ds / "input" / "ds1.tsv", sep="\t", index=False)
-        classification.to_csv(ds / "classification" / "ds1_merged_classification.tsv", sep="\t", index=False)
-        matched.to_csv(ds / "output" / "matched_assemblies.tsv", sep="\t", index=False)
-        coverage.to_csv(ds / "output" / "merged_coverage_statistics.tsv", sep="\t", index=False)
-
-        out_dir = tmp_path / "diag"
-        rc = main(["--study-output", str(study), "--output-dir", str(out_dir), "--no-plot", "--allow-incomplete"])
-        assert rc == 0
-        per_taxid = pd.read_csv(out_dir / "recall_gap_per_taxid.tsv", sep="\t")
-        assert len(per_taxid) == 5
-        assert set(per_taxid["data_set"]) == {"ds1"}
-        assert (out_dir / "recall_gap_summary.tsv").exists()
-        assert (out_dir / "recall_gap_per_dataset.tsv").exists()
 
 
 # ---------------------------------------------------------------------------

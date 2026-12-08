@@ -13,6 +13,7 @@ FastAPI service serving ML models for the INSaFLU platform.
 | `POST` | `/reload/{model_type}`                 | Reload a single model (composite key, see below) |
 | `POST` | `/predict_recall_cutoff_from_table`    | Recall cutoff prediction from raw table rows. Accepts `tax_level` in body. |
 | `POST` | `/predict_composition_stop_traversal`  | Stop-traversal prediction from node features. Accepts `tax_level` in body. |
+| `POST` | `/predict_televir_clustering_threshold` | **Deprecated** — always returns HTTP 501 (`clustering_xgb_bundle.pkl` was removed). Kept for client compatibility. |
 
 ## Model discovery and cache keys
 

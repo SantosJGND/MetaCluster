@@ -27,7 +27,7 @@ It then generates comprehensive metrics and visualizations comparing predicted v
 | `result_models.py` | Data structures for results |
 | `reference_details.py` | Per-reference (`loss_stage`) and per-leaf tracking tables |
 | `config.py` | Configuration classes |
-| `analysis_scripts/` | Experimental analysis scripts (sort-strategy comparison, composition model comparison, last-TP-division prediction) |
+| `analysis_scripts/` | Analysis scripts (composition model comparison, last-TP-division prediction) |
 
 ## Available Models
 
@@ -41,12 +41,7 @@ The recall model predicts the fraction of reads/leaves to keep to achieve a targ
 |---|---|---|
 | `xgb` (default) | `RecallModeller` | Multi-output XGBoost regressor (100 trees) predicting the full recall curve, then finding the percentile for the target recall |
 | `direct_xgb` | `DirectXGBRecallModeller` | Direct-fraction XGBoost regressor (200 trees) with asymmetric sample weights (underestimation penalised 3:1). Predicts τ-crossing fraction directly without bin-index search. |
-| `morf` | `RecallModeller` | Multi-output Random Forest regressor (100 trees, no hyperparameter tuning) |
-| `moxgb_optimized` | `RecallModeller` | XGBoost with Optuna optimisation (50 trials, 10-fold CV) |
-| `morf_optimized` | `RecallModeller` | Random Forest with Optuna optimisation (50 trials, 10-fold CV) |
-| `monn_optimized` | `RecallModeller` | MLP neural network with Optuna optimisation (50 trials, 10-fold CV) |
 | `gp_clf` | `GPCLFRecallModeller` | Per-division Gaussian Process regressors with automatic grid-search for optimal τ (recall target) and X (confidence threshold). Enables diagnostic plots (`recall_landscape.png`, `recall_calibration.png`, `recall_actual_at_index.png`). |
-| `direct` | `CutoffRecallModeller` | Random forest classifier predicting minimum bin count `k_min` to reach the target recall directly. Supports probability-guided cutoff via `--cutoff_confidence`. Legacy; superseded by `direct_xgb`. |
 
 ### Composition Models
 
@@ -96,7 +91,7 @@ python deployment/model_evaluation/evaluate.py \
 | `--recall_model_interface` | No | `xgb` | Recall model variant (see Available Models) |
 | `--composition_model_interface` | No | `xgb` | Composition model variant: `xgb`, `xgb_optimized`, `rf`, `gb`, `lr` (see Composition Models) |
 | `--target_recall` | No | 1.0 | Target recall threshold for cutoff prediction |
-| `--cutoff_confidence` | No | - | Confidence level for prob-guided cutoff (`direct` only) |
+| `--cutoff_confidence` | No | - | Confidence level for prob-guided cutoff (used by `gp_clf`) |
 | `--threshold` | No | 0.3 | Threshold for cross-hit filtering |
 | `--taxa_threshold` | No | 0.02 | Minimum taxa proportion |
 | `--tax_level_to_use` | No | `order` | Taxonomic level |
@@ -176,8 +171,7 @@ treated as genuine, while a small tolerated fraction does not discard the datase
   to include failing datasets. Applies to: `analysis_data_extractor.py`
   (`recall_per_classifier.tsv`, `recall_data.tsv` for the GEE recall model,
   `aggregate_statistics.tsv`), `evaluate.py` (recall model training matrices +
-  recall-facing plots), `diagnose_recall_gap.py`, and `compare_sort_strategies.py`
-  (recall-model training). `--min-uniq-reads` sets the detection threshold;
+  recall-facing plots). `--min-uniq-reads` sets the detection threshold;
   `--max-missing-refs-pct` (default 5) sets the tolerated unmatched fraction.
 - **At the classify stage** (`deployment/classify/classify.nf` +
   `deploy_classify_map.sh`): `params.max_missing_references_pct` (default 5) is
@@ -315,9 +309,8 @@ in `output_description.md`):
 `assembly_no_coverage` → `assembly_zero_reads` → `lost_recall_truncation` →
 `lost_clade_prediction` → `survived_post_cleanup`). Each reference lands in exactly one
 bucket, so the counts form a proper funnel. The names `absent_classification`,
-`classified_no_assembly`, `assembly_no_coverage` and `assembly_zero_reads` are kept
-identical to `analysis_scripts/diagnose_recall_gap.py` so the two diagnostics can be
-compared directly.
+`classified_no_assembly`, `assembly_no_coverage` and `assembly_zero_reads` keep the
+names of the archived `diagnose_recall_gap.py` diagnostic.
 
 **`loss_stage` uses the same definition as the headline recall.** A reference is recalled
 (classification-aware, matching `recall_baseline`) when it has a clean assembly match

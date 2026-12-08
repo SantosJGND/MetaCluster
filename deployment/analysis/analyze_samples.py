@@ -26,7 +26,6 @@ from metagenomics_utils.overlap_manager.node_stats import (
     dataframe_update_with_lineage,
 )
 from metagenomics_utils.overlap_manager.om_models import (
-    CutoffRecallModeller,
     DirectXGBRecallModeller,
     GBCompositionModeller,
     GPCLFRecallModeller,
@@ -43,7 +42,6 @@ logger = logging.getLogger(__name__)
 
 RECALL_MODEL_MAP = {
     "gp_clf": ("recall_gp_clf_pipeline.pkl", GPCLFRecallModeller),
-    "direct": ("cutoff_recall_bundle.pkl", CutoffRecallModeller),
     "xgb": ("recall_xgb_bundle.pkl", RecallModeller),
     "direct_xgb": ("direct_xgb_bundle.pkl", DirectXGBRecallModeller),
 }

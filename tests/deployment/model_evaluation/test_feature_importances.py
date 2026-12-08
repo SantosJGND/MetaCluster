@@ -8,7 +8,6 @@ import pytest
 
 from metagenomics_utils.overlap_manager.om_models import (
     BaseCompositionModeller,
-    CutoffRecallModeller,
     DirectXGBRecallModeller,
     GBCompositionModeller,
     GPCLFRecallModeller,
@@ -122,21 +121,6 @@ class TestRecallFeatureImportances:
 
         assert isinstance(importances, pd.Series)
         assert set(importances.index) == {"f1", "f2"}
-        assert importances.is_monotonic_decreasing
-
-    def test_cutoff_uses_feature_importances(self):
-        modeller = CutoffRecallModeller(data_set_divide=4, target_recall=1.0)
-        X = pd.DataFrame(np.random.RandomState(0).rand(40, 3), columns=["f1", "f2", "f3"])
-        y = pd.Series([i % 3 for i in range(40)])
-        from sklearn.ensemble import RandomForestClassifier
-
-        modeller.model = RandomForestClassifier(n_estimators=10, random_state=42).fit(X, y)
-        modeller.RecP_feature_cols = ["f1", "f2", "f3"]
-
-        importances = modeller.feature_importance_dataframe()
-
-        assert isinstance(importances, pd.Series)
-        assert set(importances.index) == {"f1", "f2", "f3"}
         assert importances.is_monotonic_decreasing
 
     def test_unsupported_returns_none(self):

@@ -336,117 +336,6 @@ def xgb_multioutput(X_train, Y_train):
     return multi, None
 
 
-def moxgb_bayes_optimized(X_train, Y_train):
-    import optuna
-    from sklearn.model_selection import KFold, cross_val_score
-    from sklearn.multioutput import MultiOutputRegressor
-    from xgboost import XGBRegressor
-
-    cv = KFold(n_splits=10, shuffle=True, random_state=42)
-
-    def objective_rf(trial):
-
-        n_estimators = trial.suggest_int("n_estimators", 50, 300)
-        max_depth = trial.suggest_int("max_depth", 3, 20)
-        learning_rate = trial.suggest_float("learning_rate", 0.01, 0.3)
-        reg_alpha = trial.suggest_float("reg_alpha", 0.0, 1.0)
-        reg_lambda = trial.suggest_float("reg_lambda", 0.0, 1.0)
-
-        model = MultiOutputRegressor(
-            XGBRegressor(
-                learning_rate=learning_rate,
-                reg_alpha=reg_alpha,
-                reg_lambda=reg_lambda,
-                n_estimators=n_estimators,
-                max_depth=max_depth,
-                random_state=42,
-            )
-        )
-
-        scores = cross_val_score(model, X_train, Y_train, cv=cv, scoring="neg_mean_absolute_error").mean()
-        return scores
-
-    study_rf = optuna.create_study(direction="minimize")
-    study_rf.optimize(objective_rf, n_trials=50)
-    rf_optuna = MultiOutputRegressor(XGBRegressor(**study_rf.best_params))
-    rf_optuna.fit(X_train, Y_train)
-
-    return rf_optuna, study_rf
-
-
-def random_forest_reg_multioutput_bayes_optimized(X_train, Y_train):
-    import optuna
-    from sklearn.ensemble import RandomForestRegressor
-    from sklearn.model_selection import KFold, cross_val_score
-    from sklearn.multioutput import MultiOutputRegressor
-
-    cv = KFold(n_splits=10, shuffle=True, random_state=42)
-
-    def objective_rf(trial):
-        n_estimators = trial.suggest_int("n_estimators", 50, 300)
-        max_depth = trial.suggest_int("max_depth", 3, 20)
-        min_samples_split = trial.suggest_int("min_samples_split", 2, 20)
-        min_samples_leaf = trial.suggest_int("min_samples_leaf", 1, 20)
-
-        model = MultiOutputRegressor(
-            RandomForestRegressor(
-                n_estimators=n_estimators,
-                max_depth=max_depth,
-                min_samples_split=min_samples_split,
-                min_samples_leaf=min_samples_leaf,
-                random_state=42,
-            )
-        )
-
-        scores = cross_val_score(model, X_train, Y_train, cv=cv, scoring="neg_mean_absolute_error").mean()
-        return scores
-
-    study_rf = optuna.create_study(direction="minimize")
-    study_rf.optimize(objective_rf, n_trials=50)
-    rf_optuna = MultiOutputRegressor(RandomForestRegressor(**study_rf.best_params))
-    rf_optuna.fit(X_train, Y_train)
-
-    best_params = study_rf.best_params
-    best_model = MultiOutputRegressor(RandomForestRegressor(**best_params))
-    best_model.fit(X_train, Y_train)
-    return best_model, study_rf
-
-
-def neural_network_multioutput_bayes_optimized(X_train, Y_train):
-    import optuna
-    from sklearn.model_selection import KFold, cross_val_score
-    from sklearn.multioutput import MultiOutputRegressor
-    from sklearn.neural_network import MLPRegressor
-
-    cv = KFold(n_splits=10, shuffle=True, random_state=42)
-
-    def objective_nn(trial):
-        hidden_layer_sizes = trial.suggest_categorical(
-            "hidden_layer_sizes", [(20, 50, 30), (20, 50, 50), (100, 50, 50), (40, 60, 20)]
-        )
-        activation = trial.suggest_categorical("activation", ["relu", "tanh"])
-        alpha = trial.suggest_float("alpha", 1e-5, 1e-2, log=True)
-
-        model = MultiOutputRegressor(
-            MLPRegressor(
-                hidden_layer_sizes=hidden_layer_sizes, activation=activation, alpha=alpha, max_iter=500, random_state=42
-            )
-        )
-
-        scores = cross_val_score(model, X_train, Y_train, cv=cv, scoring="neg_mean_absolute_error").mean()
-        return scores
-
-    study_nn = optuna.create_study(direction="minimize")
-    study_nn.optimize(objective_nn, n_trials=50)
-    nn_optuna = MultiOutputRegressor(MLPRegressor(**study_nn.best_params))
-    nn_optuna.fit(X_train, Y_train)
-
-    best_params = study_nn.best_params
-    best_model = MultiOutputRegressor(MLPRegressor(**best_params))
-    best_model.fit(X_train, Y_train)
-    return best_model, study_nn
-
-
 class GPModelWrapper:
     """Container for per-division GP regressors with feature scaling."""
 
@@ -531,10 +420,6 @@ class InjectModellerInterface:
 
     model_map = {
         "xgb": xgb_multioutput,
-        "morf": multioutput_regressor,
-        "moxgb_optimized": moxgb_bayes_optimized,
-        "morf_optimized": random_forest_reg_multioutput_bayes_optimized,
-        "monn_optimized": neural_network_multioutput_bayes_optimized,
         "gp_clf": gp_clf_training_function,
     }
 
@@ -812,179 +697,6 @@ class RecallModeller:
             metrics["cutoff_error"] = pred_k_min - actual_k_min
 
         return metrics
-
-
-class CutoffRecallModeller(RecallModeller):
-    """
-    Predict minimum bins k_min needed to achieve target_recall.
-
-    Trains a RandomForest classifier: features -> k_min (1..data_set_divide).
-    Supports predict_proba for probability-guided cutoff decisions.
-    """
-
-    model_save_filename = "cutoff_recall_bundle.pkl"
-
-    def __init__(
-        self,
-        data_set_divide: int = 5,
-        target_recall: float = 1.0,
-        tax_level: str = "order",
-        feature_transformer=None,
-        sort_strategy: str = "reads",
-        description: str | None = None,
-    ):
-        super().__init__(
-            data_set_divide=data_set_divide,
-            tax_level=tax_level,
-            feature_transformer=feature_transformer,
-            sort_strategy=sort_strategy,
-            description=description or "Cutoff recall model (RandomForest)",
-        )
-        self.target_recall = target_recall
-        self.model: RandomForestClassifier | None = None
-
-    def _compute_k_min(self, row):
-        for k in range(1, self.data_set_divide + 1):
-            if row.get(f"index_recall_{k}", 0.0) >= self.target_recall:
-                return k
-        return self.data_set_divide
-
-    def fit(
-        self,
-        m_stats_matrices,
-        taxids_to_use,
-        test_size=0.2,
-        random_state=42,
-    ):
-        self.transformer.fit(m_stats_matrices, taxids_to_use=taxids_to_use)
-        rows = [self.transformer.transform(m) for m in m_stats_matrices]
-        full = pd.concat(rows, ignore_index=True)
-
-        feat_cols = self.transformer.get_feature_names_out()
-        target_cols = self.transformer.target_columns_
-
-        X = full[feat_cols]
-        recall_cols = [c for c in target_cols if c.startswith("index_recall_")]
-        y = full[recall_cols].apply(self._compute_k_min, axis=1)
-
-        logger = logging.getLogger(__name__)
-        logger.info(
-            "CutoffRecallModeller.fit: %d samples, %d features",
-            len(full),
-            len(feat_cols),
-        )
-
-        X_train, X_test, y_train, y_test = train_test_split(
-            X,
-            y,
-            test_size=test_size,
-            random_state=random_state,
-        )
-        self.X_test = X_test
-        self.y_test = y_test
-
-        clf = RandomForestClassifier(
-            n_estimators=300,
-            max_depth=12,
-            min_samples_leaf=3,
-            class_weight="balanced",
-            random_state=42,
-            n_jobs=-1,
-        )
-        clf.fit(X_train, y_train)
-        self.model = clf
-        self.RecP_feature_cols = feat_cols
-        self.RecP_target_cols = target_cols
-        self.date_trained = datetime.now(timezone.utc).isoformat()
-        return self
-
-    def predict_cutoff(self, X, target_recall=None, confidence=None):
-        X_feat = self.transformer.transform(X)
-        X_feat = X_feat[self.transformer.get_feature_names_out()]
-        X_arr = X_feat.values
-
-        if target_recall is not None and abs(target_recall - self.target_recall) > 1e-6:
-            raise ValueError(
-                f"CutoffRecallModeller trained for target_recall={self.target_recall}, "
-                f"but predict_cutoff called with target_recall={target_recall}. "
-                "Train a separate model per target recall or use --target_recall "
-                f"matching the training value ({self.target_recall})."
-            )
-        if confidence is not None:
-            proba = self.model.predict_proba(X_arr)[0]
-            classes = list(self.model.classes_)
-            full = np.zeros(self.data_set_divide)
-            for c, p in zip(classes, proba):
-                full[int(c) - 1] = p
-            cum = np.cumsum(full)
-            k = np.argmax(cum >= confidence) + 1 if np.any(cum >= confidence) else self.data_set_divide
-        else:
-            k = int(self.model.predict(X_arr)[0])
-        return k / self.data_set_divide
-
-    def save_model(self, output_directory: str):
-        if self.model is None:
-            print("No model to save.")
-            return
-        bundle = {
-            "model_type": "rf_cutoff",
-            "model_category": self.model_category,
-            "description": self.description,
-            "date_trained": self.date_trained,
-            "model": self.model,
-            "feature_names": self.RecP_feature_cols,
-            "target_names": self.RecP_target_cols,
-            "target_recall": self.target_recall,
-            "data_set_divide": self.data_set_divide,
-            "tax_level": self.tax_level,
-            "transformer": self.transformer,
-        }
-        joblib.dump(bundle, os.path.join(output_directory, self.model_save_filename))
-
-    def load_model(self, input_directory: str):
-        try:
-            bundle = joblib.load(os.path.join(input_directory, self.model_save_filename))
-            if isinstance(bundle, dict):
-                self.model = bundle.get("model")
-                self.RecP_feature_cols = bundle.get("feature_names")
-                self.RecP_target_cols = bundle.get("target_names")
-                self.target_recall = bundle.get("target_recall", self.target_recall)
-                self.data_set_divide = bundle.get("data_set_divide", self.data_set_divide)
-                self.tax_level = bundle.get("tax_level", self.tax_level)
-                self.description = bundle.get("description", self.description)
-                self.date_trained = bundle.get("date_trained", self.date_trained)
-                self.transformer = bundle.get("transformer")
-            else:
-                self.model = bundle
-        except Exception as e:
-            print(f"Error loading model: {e}")
-
-    def evaluate_model(self, model, X_test, Y_test, output_filepath):
-        from sklearn.metrics import accuracy_score
-
-        Y_pred = model.predict(X_test)
-        acc = accuracy_score(Y_test, Y_pred)
-        with open(output_filepath, "w") as f:
-            f.write(f"accuracy\t{acc}\n")
-        return {"accuracy": acc}, {}
-
-    def model_summary(self, model, X_test, Y_test, analysis_output_filedir):
-        from sklearn.metrics import accuracy_score
-
-        Y_pred = model.predict(X_test)
-        acc = accuracy_score(Y_test, Y_pred)
-        print(f"CutoffRecallModeller test accuracy = {acc:.3f}")
-        output_filepath = os.path.join(analysis_output_filedir, "recall_model_analysis_results.txt")
-        self.evaluate_model(model, X_test, Y_test, output_filepath)
-        return {"accuracy": acc}, {}
-
-    def feature_importance_dataframe(self):
-        model = self.model
-        if model is None or not hasattr(model, "feature_importances_"):
-            return None
-        if not self.RecP_feature_cols:
-            return None
-        return pd.Series(model.feature_importances_, index=self.RecP_feature_cols).sort_values(ascending=False)
 
 
 class DirectXGBRecallModeller(RecallModeller):
@@ -1907,7 +1619,7 @@ def find_percentile_for_recall(
 def cut_off_recall_prediction(
     study_output_filepath: Path,
     data_set_name: str,
-    modeller: RecallModeller | CutoffRecallModeller,
+    modeller: RecallModeller,
     data_set_divide: int,
     m_stats_stats_matrix: pd.DataFrame,
     taxids_to_use: pd.DataFrame,
@@ -1918,18 +1630,16 @@ def cut_off_recall_prediction(
     """
     Predict recall at various cutoffs and filter leaves based on threshold.
 
-    Works with both RecallModeller (per-bin) and CutoffRecallModeller (direct cutoff).
-
     Args:
         study_output_filepath: Path to study output directory.
         data_set_name: Name of the dataset.
-        modeller: Trained RecallModeller or CutoffRecallModeller.
+        modeller: Trained RecallModeller (or subclass).
         data_set_divide: Number of recall divisions used in model.
         m_stats_stats_matrix: Stats matrix for the dataset.
         taxids_to_use: DataFrame of taxids to use.
         tax_level: Taxonomic level for analysis.
         target_recall: Target recall threshold.
-        confidence: Confidence level for prob-guided cutoff (CutoffRecallModeller only).
+        confidence: Confidence level for prob-guided cutoff (optional).
 
     Returns:
         Tuple of (OverlapManager, metrics dict).

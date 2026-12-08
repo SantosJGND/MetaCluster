@@ -52,7 +52,7 @@ class EvaluatorConfig(BaseModel):
     max_taxids_fixed_filter: int = Field(default=15, ge=1)
     output_db_dir: Path | None = None
     recall_model_interface: str = Field(
-        default="xgb", description="Model interface: 'xgb'/'morf'/... or 'direct' for cutoff classifier"
+        default="xgb", description="Recall model: 'xgb', 'direct_xgb', or 'gp_clf'"
     )
     composition_model_interface: str = Field(
         default="xgb", description="Composition model variant: 'xgb', 'xgb_optimized', 'rf', 'gb', 'lr'"

@@ -9,10 +9,10 @@ All outputs are written under `{analysis_output_filepath}` (set via `--analysis_
 ```
 {analysis_output_filepath}/
 ├── models/
-│   ├── recall_xgb_bundle.pkl          (or variant: cutoff_recall_bundle.pkl, direct_xgb_bundle.pkl, recall_gp_clf_pipeline.pkl)
+│   ├── recall_xgb_bundle.pkl          (or variant: direct_xgb_bundle.pkl, recall_gp_clf_pipeline.pkl)
 │   ├── composition_xgb_bundle.pkl     (or variant: composition_{rf,gb,lr,optuna}_bundle.pkl)
 │   ├── composition_feature_importances.tsv
-│   ├── recall_feature_importances.tsv (not for gp_clf / monn_optimized — no native importances)
+│   ├── recall_feature_importances.tsv (not for gp_clf — no native importances)
 │   ├── cross_hit_xgb_bundle.pkl       (--enable-cross-hit only)
 │   ├── taxids_to_use.parquet
 │   ├── recall_model_summary.png
@@ -85,8 +85,7 @@ Serialized model bundles saved via each modeller's `save_model()` method. Files 
 
 | `--recall_model_interface` | Saved file | Class |
 |---|---|---|
-| `xgb`, `morf`, `moxgb_optimized`, `morf_optimized`, `monn_optimized` | `recall_xgb_bundle.pkl` | `RecallModeller` — multi-output regressor predicting full recall curve |
-| `direct` | `cutoff_recall_bundle.pkl` | `CutoffRecallModeller` — RF classifier predicting k_min directly |
+| `xgb` | `recall_xgb_bundle.pkl` | `RecallModeller` — multi-output regressor predicting full recall curve |
 | `direct_xgb` | `direct_xgb_bundle.pkl` | `DirectXGBRecallModeller` — XGBoost regressor predicting tau-crossing fraction directly |
 | `gp_clf` | `recall_gp_clf_pipeline.pkl` | `GPCLFRecallModeller` — per-division GP regressors + CLF threshold |
 
@@ -143,10 +142,9 @@ This writes **`models/recall_feature_importances.tsv`** — a sorted, two-column
 
 | `--recall_model_interface` | Importance source |
 |---|---|
-| `xgb`, `morf`, `moxgb_optimized`, `morf_optimized` | Mean of `est.feature_importances_` over the `MultiOutputRegressor` estimators (`om_models.py:705-717`) |
-| `direct` | `model.feature_importances_` from the RF classifier (`om_models.py:981-988`) |
+| `xgb` | Mean of `est.feature_importances_` over the `MultiOutputRegressor` estimators (`om_models.py:705-717`) |
 | `direct_xgb` | `model.feature_importances_` from the single XGBoost regressor (`om_models.py:1144-1151`) |
-| `gp_clf`, `monn_optimized` | None — per-division GP regressors and the MLP backend (`MultiOutputRegressor(MLPRegressor(...))`, `om_models.py:430-431`) have no native importances; the TSV is **skipped** (logged only) |
+| `gp_clf` | None — per-division GP regressors have no native importances; the TSV is **skipped** (logged only) |
 
 The base `RecallModeller.model_summary` no longer emits the legacy
 `recall_model_analysis_results_feature_importances.tsv`.
@@ -185,7 +183,7 @@ Two persistence formats exist, serving different use cases:
 
 | Modeller | Bundle keys |
 |---|---|
-| `RecallModeller` / `CutoffRecallModeller` / `DirectXGBRecallModeller` | `model_type`, `model`, `feature_names`, `target_names`, `data_set_divide`, `transformer`, (optional) `target_recall` |
+| `RecallModeller` / `DirectXGBRecallModeller` | `model_type`, `model`, `feature_names`, `target_names`, `data_set_divide`, `transformer`, (optional) `target_recall` |
 | `GPCLFRecallModeller` | Above + `pipeline`, `optimal_tau`, `optimal_X`, `optimal_loss` |
 | `BaseCompositionModeller` subclasses | `model_type`, `pipeline`, `feature_names`, `X_train`, `X_test`, `y_train`, `y_test` |
 | `CrossHitModeller` | `model`, `scaler`, `pca` |
@@ -328,30 +326,6 @@ Two further caveats about what the limit actually means:
 
 Behaviour is left unchanged pending a decision on how the flag should be defined.
 
-### Recall-gap diagnostic — `analysis_scripts/diagnose_recall_gap.py`
-
-File-based diagnostic (no lineage lookups, no network) that assigns every
-`(dataset, input taxid)` to exactly one loss bucket:
-
-| Bucket | Meaning |
-|---|---|
-| `absent_classification` | taxid never appears in `<ds>_merged_classification.tsv` (classifier DB gap / unmappable k-mers) |
-| `classified_no_assembly` | classified, but no row in `output/matched_assemblies.tsv` (taxonomy → genome lookup failed; reference-store gap or accession/filename mismatch) |
-| `assembly_no_coverage` | matched to an assembly that has no row in `merged_coverage_statistics.tsv` (never mapped) |
-| `assembly_zero_reads` | coverage row exists but `numreads == 0` (mapping failed, e.g. high mutation rate) |
-| `assembly_with_reads` | reads mapped to the matched assembly — recallable by the m-stats pipeline; any further loss is score/level gating |
-
-Outputs (in `--output-dir`):
-
-| File | Description |
-|---|---|
-| `recall_gap_per_taxid.tsv` | One row per `(data_set, taxid)`: `reads_simulated`, `mutation_rate`, `bucket`, `in_classification`, `classifier_uniq_reads`, `matched_accession`, `mapped_reads`, plus `has_*_file` flags for missing inputs |
-| `recall_gap_per_dataset.tsv` | Bucket `count` / `share` per dataset |
-| `recall_gap_summary.tsv` | Bucket `count` / `share` over all input taxa |
-| `recall_gap_buckets.png` | Overall bucket shares and stacked shares by mutation-rate bin (skipped with `--no-plot`) |
-
-Usage: `python -m deployment.model_evaluation.analysis_scripts.diagnose_recall_gap --study-output <dir> --output-dir <dir> [--limit N] [--no-plot]`.
-
 ### `test_datasets_input_df.tsv`
 
 One row per `(data_set, input taxid)` — the wide per-reference table. It answers
@@ -410,7 +384,7 @@ Notes:
 An ordered, **first-match** cascade in pipeline order. Each reference lands in exactly
 one bucket, so the buckets sum to the input count and form a proper funnel. The names
 `absent_classification`, `classified_no_assembly`, `assembly_no_coverage` and
-`assembly_zero_reads` are kept identical to `analysis_scripts/diagnose_recall_gap.py`.
+`assembly_zero_reads` keep the names of the archived `diagnose_recall_gap.py` diagnostic.
 
 `loss_stage` uses the **same** detection criterion as the headline `recall_baseline`
 (classification-aware recall): a reference is recalled if it has a clean assembly match
@@ -839,11 +813,9 @@ Two secondary, documented producers are rerun independently against the same
 | Producer | Command |
 |---|---|
 | EDA / cohort metadata | `python deployment/model_evaluation/analysis_data_extractor.py --study-output <dir> --ncbi-db <db> --output-dir <dir> [--explanatory]` — writes `per_dataset_metrics.tsv`, `recall_data.tsv`, and a cohort-scoped `pipeline_metadata.tsv` |
-| Recall-gap diagnostic | `python -m deployment.model_evaluation.analysis_scripts.diagnose_recall_gap --study-output <dir> --output-dir <dir> [--limit N] [--no-plot]` — writes `recall_gap_*.tsv` and `recall_gap_buckets.png` |
 
-The experimental scripts under `analysis_scripts/` (`compare_sort_strategies.py`,
-`composition_model_comparison.py`, `last_tp_division_prediction_second.py`,
-`input_composition_prediction.py`, `debug_metrics_test2.py`) implement their own
+The analysis scripts under `analysis_scripts/` (`composition_model_comparison.py`,
+`last_tp_division_prediction_second.py`) implement their own
 pipelines and are **not** documented here — see
 [`analysis_scripts/README.md`](analysis_scripts/README.md) and
 [`analysis_scripts/documentation/`](analysis_scripts/documentation/).

@@ -7,7 +7,7 @@ Analyzes clustering output from map_clustering pipeline using trained models to 
 The `analyze_samples.py` script processes sample directories containing clustering results and uses pre-trained:
 
 - **CompositionModeller** (XGB, RF, GB, LR, or Optuna-XGB): Predicts optimal clade selection
-- **RecallModeller** (GP+CLF, Direct XGBoost, XGBoost Multi-output, or Cutoff RF): Predicts recall cutoff thresholds
+- **RecallModeller** (GP+CLF, Direct XGBoost, or XGBoost Multi-output): Predicts recall cutoff thresholds
 
 For each sample, the script:
 1. Builds an overlap graph from clustering output
@@ -49,7 +49,7 @@ python analyze_samples.py \
 | `--taxonomy-db`     | No       | `taxa.db`                          | Path to taxonomy database (SQLite)                   |
 | `--target-recall`   | No       | `1.0`                              | Target recall threshold for filtering                |
 | `--data-set-divide` | No       | `20`                               | Number of recall divisions used in model training    |
-| `--recall-model`    | No       | `direct_xgb`                      | Recall model variant: `gp_clf`, `direct`, `xgb`, `direct_xgb` |
+| `--recall-model`    | No       | `direct_xgb`                      | Recall model variant: `gp_clf`, `xgb`, `direct_xgb` |
 | `--composition-model` | No     | `rf`                               | Composition model variant: `xgb`, `rf`, `gb`, `lr`, `xgb_optimized` |
 
 ### Input Structure
@@ -79,7 +79,6 @@ training_dir/
 │   ├── recall_gp_clf_pipeline.pkl    (GP+CLF recall model)
 │   ├── recall_xgb_bundle.pkl         (XGBoost multi-output recall model)
 │   ├── direct_xgb_bundle.pkl         (Direct XGBoost recall model)
-│   ├── cutoff_recall_bundle.pkl      (Cutoff RF recall model)
 │   ├── composition_xgb_bundle.pkl    (XGBoost composition model)
 │   ├── composition_rf_bundle.pkl     (Random Forest composition model)
 │   ├── composition_gb_bundle.pkl     (Gradient Boosting composition model)

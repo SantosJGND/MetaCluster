@@ -40,6 +40,7 @@ params.output_dir = "output"
 params.technology = "illumina"
 params.use_wgsim = false
 params.use_plus = false
+params.skip_existing_classifications = params.skip_existing_classifications ?: false
 
 workflow BENCHMARK {
 
@@ -75,73 +76,118 @@ workflow BENCHMARK {
     // Quality control
     qc_ch = QCReadsPrinseqPaired(input_table_ch.baseName, reads_ch, params.prinseq_params)
 
-    // Classify reads
-    kraken2_ch = Kraken2ClassificationPaired(
-        input_table_ch.baseName,
-        qc_ch,
-        params.kraken2_index,
-        params.kraken2_params,
-        params.classifier_process_script,
-        params.python_bin,
-        params.minimum_uniq_reads
-    )
+    // Classify reads, or reuse existing classification output
+    skip_existing = params.skip_existing_classifications
+    sample_id = file(params.input_table).baseName
+    cls_dir = "${params.output_dir}/${sample_id}/classification"
 
-    centrifuge_ch = CentrifugeClassificationPaired(
-        input_table_ch.baseName,
-        qc_ch,
-        params.centrifuge_index,
-        params.centrifuge_params,
-        params.classifier_process_script,
-        params.python_bin,
-        params.minimum_uniq_reads
-    )
+    reuse_kraken2 = skip_existing &&
+        file("${cls_dir}/kraken2/${sample_id}_kraken2_report.txt").exists() &&
+        file("${cls_dir}/kraken2/${sample_id}_krk2_processed_classifier_output.tsv").exists()
+
+    reuse_centrifuge = skip_existing &&
+        file("${cls_dir}/centrifuge/${sample_id}_centrifuge_report.txt").exists() &&
+        file("${cls_dir}/centrifuge/${sample_id}_centrifuge_processed_classifier_output.tsv").exists()
+
+    reuse_diamond = params.use_plus && skip_existing &&
+        file("${cls_dir}/diamond/${sample_id}_diamond_classification.tsv").exists() &&
+        file("${cls_dir}/diamond/${sample_id}_diamond_processed_classifier_output.tsv").exists()
+
+    reuse_krakenunique = params.use_plus && skip_existing &&
+        file("${cls_dir}/krakenunique/${sample_id}_krakenunique_classification.txt").exists() &&
+        file("${cls_dir}/krakenunique/${sample_id}_krakenunique_processed_classifier_output.tsv").exists()
+
+    if (reuse_kraken2) {
+        log.info "[skip] Reusing existing Kraken2 classification output for ${sample_id}"
+        kraken2_report_ch = Channel.value(file("${cls_dir}/kraken2/${sample_id}_kraken2_report.txt"))
+        kraken2_processed_ch = Channel.value(file("${cls_dir}/kraken2/${sample_id}_krk2_processed_classifier_output.tsv"))
+    } else {
+        kraken2_ch = Kraken2ClassificationPaired(
+            input_table_ch.baseName,
+            qc_ch,
+            params.kraken2_index,
+            params.kraken2_params,
+            params.classifier_process_script,
+            params.python_bin,
+            params.minimum_uniq_reads
+        )
+        kraken2_report_ch = kraken2_ch.report
+        kraken2_processed_ch = kraken2_ch._processed
+    }
+
+    if (reuse_centrifuge) {
+        log.info "[skip] Reusing existing Centrifuge classification output for ${sample_id}"
+        centrifuge_report_ch = Channel.value(file("${cls_dir}/centrifuge/${sample_id}_centrifuge_report.txt"))
+        centrifuge_processed_ch = Channel.value(file("${cls_dir}/centrifuge/${sample_id}_centrifuge_processed_classifier_output.tsv"))
+    } else {
+        centrifuge_ch = CentrifugeClassificationPaired(
+            input_table_ch.baseName,
+            qc_ch,
+            params.centrifuge_index,
+            params.centrifuge_params,
+            params.classifier_process_script,
+            params.python_bin,
+            params.minimum_uniq_reads
+        )
+        centrifuge_report_ch = centrifuge_ch.report
+        centrifuge_processed_ch = centrifuge_ch._processed
+    }
+
+    if (params.use_plus) {
+        if (reuse_diamond) {
+            log.info "[skip] Reusing existing Diamond classification output for ${sample_id}"
+            diamond_report_ch = Channel.value(file("${cls_dir}/diamond/${sample_id}_diamond_classification.tsv"))
+            diamond_processed_ch = Channel.value(file("${cls_dir}/diamond/${sample_id}_diamond_processed_classifier_output.tsv"))
+        } else {
+            diamond_ch = DiamondClassificationPaired(
+                input_table_ch.baseName,
+                qc_ch,
+                params.diamond_index,
+                params.diamond_params,
+                params.classifier_process_script,
+                params.python_bin,
+                params.minimum_uniq_reads
+            )
+            diamond_report_ch = diamond_ch.report
+            diamond_processed_ch = diamond_ch._processed
+        }
+
+        if (reuse_krakenunique) {
+            log.info "[skip] Reusing existing KrakenUnique classification output for ${sample_id}"
+            krakenunique_report_ch = Channel.value(file("${cls_dir}/krakenunique/${sample_id}_krakenunique_classification.txt"))
+            krakenunique_processed_ch = Channel.value(file("${cls_dir}/krakenunique/${sample_id}_krakenunique_processed_classifier_output.tsv"))
+        } else {
+            krakenunique_ch = KrakenUniqueClassificationPaired(
+                input_table_ch.baseName,
+                qc_ch,
+                params.krakenunique_index,
+                params.krakenunique_params,
+                params.classifier_process_script,
+                params.python_bin,
+                params.minimum_uniq_reads
+            )
+            krakenunique_report_ch = krakenunique_ch.report
+            krakenunique_processed_ch = krakenunique_ch._processed
+        }
+    } else {
+        diamond_report_ch = file('NO_FILE')
+        diamond_processed_ch = file('NO_FILE')
+        krakenunique_report_ch = file('NO_FILE')
+        krakenunique_processed_ch = file('NO_FILE')
+    }
 
     // Merge classification results
-    if (params.use_plus) {
-        diamond_ch = DiamondClassificationPaired(
-            input_table_ch.baseName,
-            qc_ch,
-            params.diamond_index,
-            params.diamond_params,
-            params.classifier_process_script,
-            params.python_bin,
-            params.minimum_uniq_reads
-        )
-
-        krakenunique_ch = KrakenUniqueClassificationPaired(
-            input_table_ch.baseName,
-            qc_ch,
-            params.krakenunique_index,
-            params.krakenunique_params,
-            params.classifier_process_script,
-            params.python_bin,
-            params.minimum_uniq_reads
-        )
-
-        merge_ch = MergeClassificationResults(
-            input_table_ch.baseName,
-            kraken2_ch[1],
-            kraken2_ch[0],
-            centrifuge_ch[1],
-            centrifuge_ch[0],
-            krakenunique_ch[1],
-            krakenunique_ch[0],
-            diamond_ch[1],
-            diamond_ch[0]
-        )
-    } else {
-        merge_ch = MergeClassificationResults(
-            input_table_ch.baseName,
-            kraken2_ch[1],
-            kraken2_ch[0],
-            centrifuge_ch[1],
-            centrifuge_ch[0],
-            file('NO_FILE'),
-            file('NO_FILE'),
-            file('NO_FILE'),
-            file('NO_FILE')
-        )
-    }
+    merge_ch = MergeClassificationResults(
+        input_table_ch.baseName,
+        kraken2_report_ch,
+        kraken2_processed_ch,
+        centrifuge_report_ch,
+        centrifuge_processed_ch,
+        krakenunique_report_ch,
+        krakenunique_processed_ch,
+        diamond_report_ch,
+        diamond_processed_ch
+    )
 
     // Extract reference sequences from classification
     classified_refs_ch = ExtractReferenceSequences(

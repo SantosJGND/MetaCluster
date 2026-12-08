@@ -372,16 +372,6 @@ class ModelTrainer:
             logger.info(
                 f"GP-CLF mode: using per-division GPs with CLF threshold, data_set_divide={self.config.data_set_divide}"
             )
-        elif self.config.recall_model_interface == "direct":
-            from metagenomics_utils.overlap_manager.om_models import CutoffRecallModeller
-
-            self.recall_modeller = CutoffRecallModeller(
-                data_set_divide=self.config.data_set_divide,
-                target_recall=self.config.target_recall,
-                sort_strategy=self.config.recall_sort_strategy,
-                tax_level=self.config.tax_level,
-                description=self.config.description or None,
-            )
         elif self.config.recall_model_interface == "direct_xgb":
             from metagenomics_utils.overlap_manager.om_models import DirectXGBRecallModeller
 

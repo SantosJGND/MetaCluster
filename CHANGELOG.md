@@ -74,6 +74,9 @@
 - **Cross-hit-specific columns from the per-reference tables** — `n_crosshit_leaves`, `is_crosshit_best`, `is_crosshit`, `cross_hit_match`, `crosshit_match_score`, `crosshit_match_level` and `crossh_hit_dist` are no longer emitted in `test_datasets_input_df.tsv` / `test_datasets_reference_leaves.tsv`. The cross-hit model, `_apply_crosshit_cleanup` and the `cross_hit_*` summary metrics are unaffected; cross-hit state remains visible upstream in m_stats and through the `n_clean_matches` criterion.
 - **`predict_recall_cutoff_vars` from training pipeline** (`models.py`) — deprecated function call and `recall_results_cache.parquet` removed
 - **`biopython`, `matplotlib`, `optuna` from `ml_api/requirements.txt`** — no longer needed at inference time.
+- **Unused recall variants** — `morf`, `moxgb_optimized`, `morf_optimized`, `monn_optimized` (`InjectModellerInterface` in `om_models.py`) and `direct` (`CutoffRecallModeller`). Remaining recall choices: `xgb`, `direct_xgb`, `gp_clf`. Verbatim copies in `archive/removed_code/`.
+- **Non-manuscript analysis scripts** — `compare_sort_strategies.py`, `input_composition_prediction.py`, `debug_metrics_test2.py`, `diagnose_recall_gap.py` and their docs moved to `archive/deployment/model_evaluation/analysis_scripts/`; `bact_compare_sort.sh` moved to `archive/root_scripts/`. Drivers `run_bacteria_analysis.sh` and `analysis_scripts/run_analyis.sh` no longer call them.
+- **Tests** — `TestDiagnoseRecallGap` (`test_recall_fixes.py`) and the `CutoffRecallModeller` feature-importance test removed with the code they covered.
 - **Heavy files from Docker image** — `ncbi_tools.py`, `reference_utils.py`, `core.py`, `dataframe_utils.py` deleted from `COPY` in `deployment/ml_api/Dockerfile`.
 
 ### Added
