@@ -36,6 +36,21 @@ NCBI_TAXONOMY_LEVELS_EXTENDED = [
 ]
 
 
+def resolve_tax_class(order, family) -> str:
+    """Return the taxonomic class for a taxon: its order, else its family.
+
+    The order rank is not assigned for some lineages (for example the
+    Caudoviricetes families after the abolition of Caudovirales). In that case
+    the family is used as the class, so that every taxon has a usable group.
+    Falls back to ``"unclassified"`` when neither rank is available.
+    """
+    if isinstance(order, str) and order and order.lower() != "unclassified":
+        return order
+    if isinstance(family, str) and family and family.lower() != "unclassified":
+        return family
+    return "unclassified"
+
+
 def is_valid_sequence_file(path: str) -> bool:
     """Return True when ``path`` is a non-empty FASTA file.
 

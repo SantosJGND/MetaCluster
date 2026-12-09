@@ -13,7 +13,7 @@ from typing import Any, Literal
 import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-ALLOWED_TAX_LEVELS = {"order", "family", "genus", "species"}
+ALLOWED_TAX_LEVELS = {"order", "family", "genus", "species", "tax_class"}
 
 
 class EvaluatorConfig(BaseModel):

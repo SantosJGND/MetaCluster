@@ -101,15 +101,20 @@ def get_max_shared(row, overlap_manager, best_hits: pd.DataFrame):
 
 
 def dataframe_update_with_lineage(df: pd.DataFrame, ncbi_wrapper: NCBITaxonomistWrapper) -> pd.DataFrame:
+    from metagenomics_utils.ncbi_tools import resolve_tax_class
+
     def _resolve_levels(row):
+        order = ncbi_wrapper.get_level(row["taxid"], "order")
+        family = ncbi_wrapper.get_level(row["taxid"], "family")
         return pd.Series({
-            "order": ncbi_wrapper.get_level(row["taxid"], "order"),
-            "family": ncbi_wrapper.get_level(row["taxid"], "family"),
+            "order": order,
+            "family": family,
             "genus": ncbi_wrapper.get_level(row["taxid"], "genus"),
+            "tax_class": resolve_tax_class(order, family),
         })
 
     levels = df.apply(_resolve_levels, axis=1)
-    for col in ["order", "family", "genus"]:
+    for col in ["order", "family", "genus", "tax_class"]:
         df[col] = levels[col].fillna("unclassified")
     return df
 

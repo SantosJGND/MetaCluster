@@ -38,7 +38,11 @@ import seaborn as sns
 from deployment.model_evaluation.data_loader import passes_assembly_completeness
 from deployment.model_evaluation.metrics import compute_recall
 from deployment.model_evaluation.result_models import write_pipeline_metadata
-from metagenomics_utils.ncbi_tools import NCBITaxonomistWrapper, resolve_species_truth_taxids
+from metagenomics_utils.ncbi_tools import (
+    NCBITaxonomistWrapper,
+    resolve_species_truth_taxids,
+    resolve_tax_class,
+)
 from metagenomics_utils.overlap_manager import OverlapManager
 from metagenomics_utils.overlap_manager.node_stats import get_m_stats_matrix
 
@@ -467,6 +471,8 @@ def collect_recall_data(
             continue
         tid = int(tid)
         order = str(ncbi_wrapper.get_level(tid, "order") or "unclassified")
+        family = str(ncbi_wrapper.get_level(tid, "family") or "unclassified")
+        tax_class = resolve_tax_class(order, family)
         recalled_assembly = tid in tp_taxids
         recalled_classification = tid in classifier_taxids
         records.append(
@@ -476,6 +482,7 @@ def collect_recall_data(
                 "reads_simulated": int(row.get("reads", 0)),
                 "mutation_rate": float(row.get("mutation_rate", float("nan"))),
                 "order": order,
+                "tax_class": tax_class,
                 "recalled": int(recalled_assembly or recalled_classification),
                 "recalled_assembly": int(recalled_assembly),
                 "recalled_classification": int(recalled_classification),
@@ -652,9 +659,9 @@ def plot_quantile_diagnostics(result, target_name: str, output_dir: str):
 
 
 RECALL_FORMULAS = {
-    "A": "recalled ~ log_reads + mutation_rate + I(mutation_rate**2) + C(order)",
-    "B": "recalled ~ log_reads * mutation_rate + I(mutation_rate**2) + C(order)",
-    "C": "recalled ~ log_reads + mutation_rate + C(order)",
+    "A": "recalled ~ log_reads + mutation_rate + I(mutation_rate**2) + C(tax_class)",
+    "B": "recalled ~ log_reads * mutation_rate + I(mutation_rate**2) + C(tax_class)",
+    "C": "recalled ~ log_reads + mutation_rate + C(tax_class)",
 }
 
 
@@ -663,7 +670,7 @@ def fit_recall_gee(data: pd.DataFrame, formula: str) -> object | None:
     from statsmodels.genmod.families import Binomial
     from statsmodels.genmod.generalized_estimating_equations import GEE
 
-    df = data.dropna(subset=["reads_simulated", "mutation_rate", "order"]).copy()
+    df = data.dropna(subset=["reads_simulated", "mutation_rate", "tax_class"]).copy()
     if df.empty or df["recalled"].nunique() < 2:
         return None
 

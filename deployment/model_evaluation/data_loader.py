@@ -11,7 +11,11 @@ import os
 import numpy as np
 import pandas as pd
 
-from metagenomics_utils.ncbi_tools import NCBITaxonomistWrapper, resolve_species_truth_taxids
+from metagenomics_utils.ncbi_tools import (
+    NCBITaxonomistWrapper,
+    resolve_species_truth_taxids,
+    resolve_tax_class,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -180,6 +184,10 @@ def output_parse(
     output_taxids_table["genus"] = output_taxids_table.apply(
         lambda row: ncbi_wrapper.get_level(row["taxid"], "genus"), axis=1
     )
+    output_taxids_table["tax_class"] = [
+        resolve_tax_class(order, family)
+        for order, family in zip(output_taxids_table["order"], output_taxids_table["family"])
+    ]
 
     return output_taxids_table
 
@@ -225,7 +233,13 @@ def establish_taxids_to_use(
     )
 
     unclassified_row = pd.DataFrame(
-        {"taxid": [0], "order": ["unclassified"], "family": ["unclassified"], "genus": ["unclassified"]}
+        {
+            "taxid": [0],
+            "order": ["unclassified"],
+            "family": ["unclassified"],
+            "genus": ["unclassified"],
+            "tax_class": ["unclassified"],
+        }
     )
     taxids_to_use = pd.concat([taxids_to_use, unclassified_row], ignore_index=True)
 
@@ -255,10 +269,20 @@ def expand_input_data(
     # row carried one, so every resolved NaN collapsed to "unclassified" and the
     # genus column of test_datasets_input_df.tsv carried no information.
     input_tax_df["genus"] = input_tax_df.apply(lambda row: ncbi_wrapper.get_level(row["taxid"], "genus"), axis=1)
+    input_tax_df["tax_class"] = [
+        resolve_tax_class(order, family)
+        for order, family in zip(input_tax_df["order"], input_tax_df["family"])
+    ]
     input_tax_df = input_tax_df.drop_duplicates(subset=["taxid"])
 
     unclassified_row = pd.DataFrame(
-        {"taxid": [0], "order": ["unclassified"], "family": ["unclassified"], "genus": ["unclassified"]}
+        {
+            "taxid": [0],
+            "order": ["unclassified"],
+            "family": ["unclassified"],
+            "genus": ["unclassified"],
+            "tax_class": ["unclassified"],
+        }
     )
     input_tax_df = pd.concat([input_tax_df, unclassified_row], ignore_index=True)
     input_tax_df = input_tax_df.replace({np.nan: "unclassified"})
