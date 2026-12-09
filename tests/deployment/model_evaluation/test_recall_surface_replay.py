@@ -44,6 +44,7 @@ def recall_df():
                     "reads_simulated": reads,
                     "mutation_rate": mutation_rate,
                     "order": order,
+                    "tax_class": order,
                     "recalled": recalled,
                 }
             )
@@ -136,7 +137,7 @@ def test_average_order_mode_spans_orders_and_differs(fitted_results, recall_df):
 
     per_order = np.stack(
         [
-            np.reshape(np.asarray(fitted_results[label].predict(grid_df.assign(order=o))), (len(mr_grid), len(mr_grid)))
+            np.reshape(np.asarray(fitted_results[label].predict(grid_df.assign(tax_class=o))), (len(mr_grid), len(mr_grid)))
             for o in order_levels
         ]
     )

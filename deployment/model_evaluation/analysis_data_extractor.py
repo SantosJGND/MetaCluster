@@ -752,7 +752,7 @@ def _recall_surface_grid(recall_df):
     """Build the 50×50 prediction grid (mutation_rate × log_reads) for a recall surface.
 
     ``recall_df`` must contain ``log_reads`` and ``mutation_rate`` (numeric) and a
-    categorical ``order`` column (used as the training order categories, most
+    categorical ``tax_class`` column (used as the training class categories, most
     frequent first).
 
     Returns ``(grid_df, mr_grid, lr_grid, order_levels)``.
@@ -761,13 +761,13 @@ def _recall_surface_grid(recall_df):
     lr_grid = np.linspace(recall_df["log_reads"].min(), recall_df["log_reads"].max(), GRID_SIZE)
     mr_mesh, lr_mesh = np.meshgrid(mr_grid, lr_grid)
 
-    order_levels = recall_df["order"].value_counts().index.tolist()
+    order_levels = recall_df["tax_class"].value_counts().index.tolist()
 
     grid_df = pd.DataFrame(
         {
             "log_reads": lr_mesh.ravel(),
             "mutation_rate": mr_mesh.ravel(),
-            "order": order_levels[0] if order_levels else "unclassified",
+            "tax_class": order_levels[0] if order_levels else "unclassified",
         }
     )
 
@@ -794,8 +794,8 @@ def _compute_surface_predictions(
     of length ``GRID_SIZE**2`` aligned with ``grid_df`` rows.
 
     - ``order_mode="reference"`` (historical behaviour): evaluate at the most
-      frequent training order.
-    - ``order_mode="average"``: evaluate at every training order and return their
+      frequent training class.
+    - ``order_mode="average"``: evaluate at every training class and return their
       arithmetic mean (average across taxonomic classes).
 
     Returns ``(prob_2d, title_label)``. Prediction failures fall back to zeros
@@ -808,17 +808,17 @@ def _compute_surface_predictions(
         prob = np.zeros((n, n))
         for order in order_levels:
             try:
-                prob += np.reshape(np.asarray(predict_fn(grid_df.assign(order=order))), (n, n))
+                prob += np.reshape(np.asarray(predict_fn(grid_df.assign(tax_class=order))), (n, n))
             except Exception:
                 pass
         prob /= n_orders
-        return prob, f"avg recall over {n_orders} orders"
-    ref_order = grid_df["order"].iat[0]
+        return prob, f"avg recall over {n_orders} classes"
+    ref_order = grid_df["tax_class"].iat[0]
     try:
         prob = np.reshape(np.asarray(predict_fn(grid_df)), (n, n))
     except Exception:
         prob = np.zeros((n, n))
-    return prob, f"order={ref_order}"
+    return prob, f"tax_class={ref_order}"
 
 
 def _render_surface(prob_by_label: dict, mr_grid, lr_grid, output_dir: str):
