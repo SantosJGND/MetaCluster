@@ -168,6 +168,7 @@ LEAF_COLUMNS = (
     "error_rate",
     "total_uniq_reads",
     "is_trash",
+    "is_crosshit",
     "closest_taxid",
     "max_shared",
     "is_input_taxid",
