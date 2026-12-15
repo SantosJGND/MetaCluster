@@ -37,21 +37,26 @@ def normalize_by_taxlevel(prediction_matrix: pd.DataFrame, tax_level: str = "gen
     return normalized
 
 
-def id_crosshit(
+def _nearest_best_reference(
     row,
     overlap_manager: OverlapManager,
     m_stats_stats_matrix: pd.DataFrame,
     ncbi_wrapper: NCBITaxonomistWrapper,
     best_hits: pd.DataFrame,
-    cross_hit_threshold: float = 0.3,
 ):
-    row["is_crosshit"] = False
-    row["cross_hit_match"] = None
-    row["crosshit_match_score"] = 0.0
-    row["crosshit_match_level"] = None
-    row["crossh_hit_dist"] = 1.0
+    """Annotate the nearest best_match_is_best reference for a non-best leaf.
 
-    if row["best_match_is_best"] is True:
+    Constraints: only non-best leaves present in distance_mat with at least one
+    best-hit candidate are annotated; nearest_best_taxid is that best leaf's
+    input best_match_taxid. Does not set is_crosshit.
+    Side effects: None (pure).
+    """
+    row["nearest_best_taxid"] = None
+    row["nearest_best_score"] = 0.0
+    row["nearest_best_level"] = None
+    row["nearest_best_dist"] = 1.0
+
+    if bool(row["best_match_is_best"]):
         return row
 
     if row["leaf"] not in overlap_manager.distance_mat.index:
@@ -73,14 +78,25 @@ def id_crosshit(
     if len(best_match_taxid) > 0:
         best_match_taxid = best_match_taxid[0]
         score, level = ncbi_wrapper.compare_lineages_relative(best_match_taxid, row["taxid"])
-        if best_match_dist < cross_hit_threshold:
-            row["is_crosshit"] = True
-        row["cross_hit_match"] = best_match_taxid
-        row["crosshit_match_score"] = score
-        row["crosshit_match_level"] = level
-        row["crossh_hit_dist"] = best_match_dist
+
+        row["nearest_best_taxid"] = best_match_taxid
+        row["nearest_best_score"] = score
+        row["nearest_best_level"] = level
+        row["nearest_best_dist"] = best_match_dist
 
     return row
+
+
+def _annotate_nearest_best(m_stats, overlap_manager, ncbi_wrapper, best_hits):
+    """Apply `_nearest_best_reference` to every leaf."""
+    return m_stats.apply(
+        _nearest_best_reference,
+        axis=1,
+        overlap_manager=overlap_manager,
+        m_stats_stats_matrix=m_stats,
+        ncbi_wrapper=ncbi_wrapper,
+        best_hits=best_hits,
+    )
 
 
 def get_max_shared(row, overlap_manager, best_hits: pd.DataFrame):
@@ -124,9 +140,7 @@ def get_m_stats_matrix(
     study_output_filepath,
     ncbi_wrapper: NCBITaxonomistWrapper,
     overlap_manager: OverlapManager,
-    cross_hit_threshold: float = 0.3,
     min_taxonomic_score: float = 0.7,
-    best_match_level: str = "species",
     filter_no_leaf=True,
     log=False,
 ):
@@ -156,7 +170,7 @@ def get_m_stats_matrix(
     if m_stats.empty:
         return pd.DataFrame()
 
-    m_stats = _flag_cross_hits(m_stats, overlap_manager, ncbi_wrapper, cross_hit_threshold)
+    m_stats = _flag_cross_hits(m_stats, overlap_manager, ncbi_wrapper)
     if log:
         print(m_stats.head())
         print(m_stats["leaf"])
@@ -266,7 +280,16 @@ def _merge_matched_stats(m_stats, matched):
 
 
 def _compute_best_matches(m_stats, input_taxids, ncbi_wrapper, overlap_manager, min_taxonomic_score):
-    """Annotate best-match taxid, leaf, lineage, and mark best-of-group."""
+    """Annotate best-match taxid/leaf/lineage and mark one best per input taxid.
+
+    Intent: establish the single highest-coverage representative (TP) for each
+    input taxid among the matched assemblies.
+    Constraints: at most one best_match_is_best per best_match_taxid group;
+    candidates are ordered by coverage presence, best_match_score, coverage and
+    error_rate (ascending); a candidate is eligible only when
+    ncbi_wrapper.same_species(best_match_taxid, taxid) is true.
+    Side effects: logs a warning when input taxids are absent from the lineage cache.
+    """
     from metagenomics_utils.ncbi_tools import NCBITaxonomistWrapper
     from metagenomics_utils.overlap_manager.manager import merge_by_assembly_ID
 
@@ -301,7 +324,7 @@ def _compute_best_matches(m_stats, input_taxids, ncbi_wrapper, overlap_manager, 
         ).reset_index(drop=True)
         found = False
         for ix, row in group.iterrows():
-            if ncbi_wrapper.level_is_below(row["best_match_level"], NCBITaxonomistWrapper.TAX_SPECIES):
+            if not ncbi_wrapper.same_species(row["best_match_taxid"], row["taxid"]):
                 continue
             if not found:
                 group.at[ix, "best_match_is_best"] = True
@@ -334,7 +357,7 @@ def _assign_closest_taxids(m_stats, best_hits, ncbi_wrapper):
     """Assign the input taxid of the closest best reference to every leaf.
 
     Priority: (1) the leaf itself when it is a best match; (2) the nearest best
-    reference by read-sharing distance (``cross_hit_match``); (3) the
+    reference by read-sharing distance (``nearest_best_taxid``); (3) the
     taxonomically closest best reference (deepest shared lineage); (4) the
     leaf's own ``best_match_taxid``.
     """
@@ -343,9 +366,9 @@ def _assign_closest_taxids(m_stats, best_hits, ncbi_wrapper):
     best_mask = m_stats["best_match_is_best"] == True
     closest[best_mask] = m_stats.loc[best_mask, "best_match_taxid"]
 
-    cross_hit_match = m_stats["cross_hit_match"]
-    read_mask = (~best_mask) & cross_hit_match.notna()
-    closest[read_mask] = cross_hit_match[read_mask]
+    nearest_best_taxid = m_stats["nearest_best_taxid"]
+    read_mask = (~best_mask) & nearest_best_taxid.notna()
+    closest[read_mask] = nearest_best_taxid[read_mask]
 
     need = closest.isna()
     if need.any() and best_hits is not None and not best_hits.empty:
@@ -367,33 +390,37 @@ def _assign_closest_taxids(m_stats, best_hits, ncbi_wrapper):
     return closest.fillna(pd.to_numeric(m_stats["best_match_taxid"], errors="coerce"))
 
 
-def _flag_cross_hits(m_stats, overlap_manager, ncbi_wrapper, cross_hit_threshold):
-    """Identify cross-hits, nearest best references, and max shared proportion."""
+def _flag_cross_hits(m_stats, overlap_manager, ncbi_wrapper):
+    """Label cross-hits and attach nearest-best, read-sharing and closest-taxid fields.
+
+    Intent: separate same-species non-best leaves (cross-hits) from spurious
+    leaves and attach attribution fields used by the spurious analysis.
+    Constraints: is_crosshit = ~best_match_is_best & best_match_taxid.notna() &
+    ncbi_wrapper.same_species(best_match_taxid, taxid); nearest_best_* are
+    annotated after is_crosshit; closest_taxid is assigned to every leaf;
+    max_shared is 1 - the minimum weighted distance to any other leaf.
+    Side effects: None (pure).
+    """
     best_hits = m_stats[m_stats["best_match_is_best"] == True]
 
-    m_stats = m_stats.apply(
-        id_crosshit,
-        axis=1,
-        overlap_manager=overlap_manager,
-        m_stats_stats_matrix=m_stats,
-        ncbi_wrapper=ncbi_wrapper,
-        best_hits=best_hits,
-        cross_hit_threshold=cross_hit_threshold,
-    )
     m_stats["max_shared"] = 0.0
     m_stats = m_stats.apply(get_max_shared, axis=1, overlap_manager=overlap_manager, best_hits=best_hits)
 
-    # Cross-hits mirror the best_match lineage definition: non-best leaves whose
-    # own best match is at or below the species level.
-    lineage_ok = ~m_stats["best_match_level"].apply(
-        lambda level: ncbi_wrapper.level_is_below(level, ncbi_wrapper.TAX_SPECIES)
+    # Cross-hits mirror the best_match definition: non-best leaves whose
+    # assembly is the same species as the input (species-name equality, with
+    # the input species as ancestor when the assembly lacks a species rank).
+    species_ok = m_stats.apply(
+        lambda row: ncbi_wrapper.same_species(row["best_match_taxid"], row["taxid"]),
+        axis=1,
     )
     m_stats["is_crosshit"] = (
         ~m_stats["best_match_is_best"]
         & m_stats["best_match_taxid"].notna()
-        & lineage_ok
+        & species_ok
     )
 
+    # Nearest best reference is attribution metadata, not cross-hit status.
+    m_stats = _annotate_nearest_best(m_stats, overlap_manager, ncbi_wrapper, best_hits)
     m_stats["closest_taxid"] = _assign_closest_taxids(m_stats, best_hits, ncbi_wrapper)
     return m_stats
 

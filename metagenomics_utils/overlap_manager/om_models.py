@@ -2856,7 +2856,7 @@ def get_spurious_composition(input_df, m_stats_matrix: pd.DataFrame, tax_df: pd.
         taxid = row["taxid"]
         tax = str(row[tax_level])
         trash_subset = m_stats_matrix[m_stats_matrix["is_trash"] == True]
-        trash_subset = trash_subset[trash_subset["cross_hit_match"] == taxid]
+        trash_subset = trash_subset[trash_subset["closest_taxid"] == taxid]
         subset_composition = get_subset_composition(trash_subset, tax_df, tax_level=tax_level).set_index("tax_level").T
 
         subset_composition = subset_composition.reset_index(drop=True)
@@ -2875,7 +2875,7 @@ def get_cross_hit_composition(input_df, m_stats_matrix: pd.DataFrame, tax_df: pd
         taxid = row["taxid"]
         tax = str(row[tax_level])
         crosshit_subset = m_stats_matrix[m_stats_matrix["is_crosshit"] == True]
-        crosshit_subset = crosshit_subset[crosshit_subset["cross_hit_match"] == taxid]
+        crosshit_subset = crosshit_subset[crosshit_subset["best_match_taxid"] == taxid]
         subset_composition = (
             get_subset_composition(crosshit_subset, tax_df, tax_level=tax_level).set_index("tax_level").T
         )

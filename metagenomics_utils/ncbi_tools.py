@@ -332,6 +332,48 @@ class NCBITaxonomistWrapper:
             return False
         return NCBI_TAXONOMY_LEVELS_EXTENDED.index(level) < NCBI_TAXONOMY_LEVELS_EXTENDED.index(threshold_level)
 
+    def same_species(self, input_taxid, assembly_taxid) -> bool:
+        """Decide whether an assembly belongs to the same species as an input taxid.
+
+        Intent: separate same-species cross-hits/TPs from different-species matches
+        when lineages carry non-standard ranks (subgenus, no rank, etc.).
+        Constraints: returns False when either taxid is missing; exact taxid equality
+        is True; if both lineages have a species rank, species names must be equal;
+        an input without a species rank is not same species; an assembly without a
+        species rank is same species only when the input species taxid or name
+        appears in the assembly lineage (input species is an ancestor).
+        Side effects: None (pure).
+        """
+        if pd.isna(input_taxid) or pd.isna(assembly_taxid):
+            return False
+        try:
+            input_taxid = int(input_taxid)
+            assembly_taxid = int(assembly_taxid)
+        except (TypeError, ValueError):
+            return False
+        if input_taxid == assembly_taxid:
+            return True
+
+        input_species = self.lineages.get(input_taxid, {}).get("species")
+        assembly_species = self.lineages.get(assembly_taxid, {}).get("species")
+        if input_species and assembly_species:
+            return input_species.get("name") == assembly_species.get("name")
+        if not input_species:
+            return False
+
+        input_species_taxid = input_species.get("taxid")
+        input_species_name = input_species.get("name")
+        for info in self.lineages.get(assembly_taxid, {}).values():
+            if input_species_taxid is not None and info.get("taxid") is not None:
+                try:
+                    if int(info["taxid"]) == int(input_species_taxid):
+                        return True
+                except (TypeError, ValueError):
+                    pass
+            if input_species_name is not None and info.get("name") == input_species_name:
+                return True
+        return False
+
 
 class NCBIlineageParser:
     def __init__(self, lineage: str | None):

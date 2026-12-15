@@ -80,6 +80,15 @@ class _FakeWrapper:
 
         return NCBITaxonomistWrapper.level_is_below(level, threshold_level)
 
+    @staticmethod
+    def same_species(input_taxid, assembly_taxid):
+        if pd.isna(input_taxid) or pd.isna(assembly_taxid):
+            return False
+        try:
+            return int(input_taxid) == int(assembly_taxid)
+        except (TypeError, ValueError):
+            return False
+
 
 class TestFindBestMatchExactTaxid:
     def test_identical_taxid_matches_without_lineage(self):

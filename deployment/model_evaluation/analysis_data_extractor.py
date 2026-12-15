@@ -59,7 +59,7 @@ def parse_args():
         "--ncbi-db", type=str, default=None, help="Path to NCBI taxonomy database (taxa.db) (not needed with --replay-recall)"
     )
     parser.add_argument("--output-dir", type=str, required=True, help="Directory to save analysis outputs")
-    parser.add_argument("--cross-hit-threshold", type=float, default=0.3, help="Cross-hit threshold (default: 0.3)")
+    parser.add_argument("--cross-hit-threshold", type=float, default=0.3, help="Deprecated; ignored (cross-hits are defined by lineage).")
     parser.add_argument("--min-taxonomic-score", type=float, default=0.7, help="Minimum taxonomic score (default: 0.7)")
     parser.add_argument(
         "--explanatory", action="store_true", help="Run explanatory analysis: mixed-effects model on TP read counts"
@@ -357,7 +357,6 @@ def process_dataset(
     dataset: str,
     study_output_filepath: str,
     ncbi_wrapper: NCBITaxonomistWrapper,
-    cross_hit_threshold: float,
     min_taxonomic_score: float,
     explanatory: bool = False,
     min_uniq_reads: int = 1,
@@ -389,7 +388,6 @@ def process_dataset(
         study_output_filepath,
         ncbi_wrapper,
         overlap_manager,
-        cross_hit_threshold=cross_hit_threshold,
         min_taxonomic_score=min_taxonomic_score,
         filter_no_leaf=False,
     )
@@ -1303,7 +1301,6 @@ def main():
                 ds,
                 study_output,
                 ncbi_wrapper,
-                args.cross_hit_threshold,
                 args.min_taxonomic_score,
                 explanatory=explanatory,
                 min_uniq_reads=args.min_uniq_reads,
