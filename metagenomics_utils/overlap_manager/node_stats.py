@@ -12,6 +12,7 @@ from metagenomics_utils.overlap_manager.diversity import (
     shannon_diversity_from_list,
     skewness,
 )
+from metagenomics_utils.taxon_exclusions import filter_excluded_mstats
 
 logger = logging.getLogger(__name__)
 
@@ -149,7 +150,8 @@ def get_m_stats_matrix(
     results, best-match annotation, cross-hit identification, and trash labelling
     into a single DataFrame.
 
-    min_taxonomic_score = minimum taxonomic match.
+    min_taxonomic_score = minimum taxonomic match. Rows whose best_match_taxid
+    is in taxon_exclusions.EXCLUDED_TAXIDS are removed before return.
     """
     paths = _get_m_stats_paths(data_set_name, study_output_filepath)
     if not _validate_m_stats_paths(paths):
@@ -178,6 +180,7 @@ def get_m_stats_matrix(
 
     
     m_stats = _finalize_m_stats(m_stats, filter_no_leaf)
+    m_stats = filter_excluded_mstats(m_stats)
 
     if log:
         print(m_stats.head())

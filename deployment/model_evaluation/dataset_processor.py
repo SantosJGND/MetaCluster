@@ -23,6 +23,7 @@ from metagenomics_utils.overlap_manager.om_models import (
     predict_data_set_clades_composition,
     predict_data_set_clades_fixed,
 )
+from metagenomics_utils.taxon_exclusions import filter_excluded_clade_results, filter_input_taxids
 
 from .config import EvaluatorConfig, TrainedModels
 from .data_loader import passes_assembly_completeness
@@ -225,7 +226,7 @@ class DatasetProcessor:
             logger.warning(f"No mapped reads for {data_set_name}")
             return None, pd.DataFrame()
 
-        input_df = resolve_species_truth_taxids(pd.read_csv(input_path, sep="\t"))
+        input_df = filter_input_taxids(resolve_species_truth_taxids(pd.read_csv(input_path, sep="\t")))
         input_summary = input_df[["sample", "taxid", "reads", "mutation_rate"]].drop_duplicates()
         input_summary = input_summary.merge(self.input_tax_df, on="taxid", how="left")
 
@@ -503,6 +504,7 @@ class DatasetProcessor:
             logger.debug(traceback.format_exc())
             return result, None
 
+        results_df = filter_excluded_clade_results(results_df)
         precision = calculate_clade_precision(results_df, result.input_df)
 
         result.predicted_clades_pre = len(results_df)
@@ -611,6 +613,7 @@ class DatasetProcessor:
             fixed_result_df = predict_data_set_clades_fixed(
                 data_set_name, m_stats, overlap_manager, min_dist_threshold=0.6
             )
+            fixed_result_df = filter_excluded_clade_results(fixed_result_df)
             result.predicted_clades_fixed = len(fixed_result_df)
             result.precision.clade_precision_fixed = calculate_clade_precision(fixed_result_df, result.input_df)
 
@@ -636,6 +639,7 @@ class DatasetProcessor:
                 self.taxids_to_use,
                 tax_level=self.config.tax_level,
             )
+            result_df = filter_excluded_clade_results(result_df)
         except Exception as e:
             logger.warning(f"Clade prediction post-cleanup failed: {e}")
             result.predicted_clades_post = 0

@@ -45,6 +45,7 @@ from metagenomics_utils.ncbi_tools import (
 )
 from metagenomics_utils.overlap_manager import OverlapManager
 from metagenomics_utils.overlap_manager.node_stats import get_m_stats_matrix
+from metagenomics_utils.taxon_exclusions import filter_excluded_mstats, filter_input_taxids
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 logger = logging.getLogger(__name__)
@@ -376,7 +377,7 @@ def process_dataset(
     om_path = os.path.join(study_output_filepath, dataset, "clustering")
     input_path = os.path.join(study_output_filepath, dataset, "input", f"{dataset}.tsv")
 
-    input_df = resolve_species_truth_taxids(pd.read_csv(input_path, sep="\t"))
+    input_df = filter_input_taxids(resolve_species_truth_taxids(pd.read_csv(input_path, sep="\t")))
     input_taxids = set(input_df["taxid"].dropna().unique())
 
     overlap_manager = OverlapManager(om_path)
@@ -455,6 +456,8 @@ def collect_recall_data(
     classifier_detected_taxids: set[int] | None = None,
     assembly_complete: bool = True,
 ) -> list[dict]:
+    input_df = filter_input_taxids(input_df)
+    m_stats = filter_excluded_mstats(m_stats)
     tp_taxids: set[int] = set()
     if not m_stats.empty and "best_match_is_best" in m_stats.columns:
         tp_taxids = set(

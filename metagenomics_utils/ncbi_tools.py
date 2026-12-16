@@ -35,6 +35,8 @@ NCBI_TAXONOMY_LEVELS_EXTENDED = [
     "species",
 ]
 
+STANDARD_LINEAGE_RANKS = frozenset(NCBI_TAXONOMY_LEVELS_EXTENDED) | {"superkingdom"}
+
 
 def resolve_tax_class(order, family) -> str:
     """Return the taxonomic class for a taxon: its order, else its family.
@@ -152,6 +154,7 @@ class NCBITaxonomistWrapper:
         self.db_path = db
         self.temp_dir = temp_dir
         self.lineages: dict[int, dict[str, dict[str, str]]] = {}
+        self.lineage_nodes: dict[int, list[dict[str, object]]] = {}
         self.max_fetch = 30
         self.logger = logging.getLogger(__name__)
         logging.basicConfig(level=logging.INFO)
@@ -192,6 +195,7 @@ class NCBITaxonomistWrapper:
         stream = os.popen(cmd)
         output = stream.read()
         lineage_dict = self.parse_lineages_output(output)
+        lineage_nodes = self.parse_lineage_nodes(output)
 
         missing = set(taxids) - set(lineage_dict.keys())
         self.logger.info(
@@ -204,9 +208,11 @@ class NCBITaxonomistWrapper:
                 output = stream.read()
                 lineage_dict_update = self.parse_lineages_output(output)
                 lineage_dict.update(lineage_dict_update)
+                lineage_nodes.update(self.parse_lineage_nodes(output))
                 time.sleep(3)
 
         self.lineages.update(lineage_dict)
+        self.lineage_nodes.update(lineage_nodes)
 
         still_missing = set(taxids) - set(self.lineages.keys())
         if still_missing:
@@ -222,6 +228,7 @@ class NCBITaxonomistWrapper:
                             for i, level in enumerate(NCBI_TAXONOMY_LEVELS_EXTENDED)
                             if parser.get_level(level) is not None
                         }
+                        self.lineage_nodes[taxid] = self._nodes_from_lineage_parser(parser)
                 time.sleep(3)
 
         self.logger.info(f"Updated lineage dictionary with {len(self.lineages)} entries.")
@@ -237,6 +244,7 @@ class NCBITaxonomistWrapper:
                 output = stream.read()
                 lineage_dict_update = self.parse_lineages_output(output)
                 self.lineages.update(lineage_dict_update)
+                self.lineage_nodes.update(self.parse_lineage_nodes(output))
                 time.sleep(3)
 
         still_missing = set(taxids) - set(self.lineages.keys())
@@ -251,6 +259,7 @@ class NCBITaxonomistWrapper:
                         for i, level in enumerate(NCBI_TAXONOMY_LEVELS_EXTENDED)
                         if parser.get_level(level) is not None
                     }
+                    self.lineage_nodes[taxid] = self._nodes_from_lineage_parser(parser)
 
         self.logger.info(f"Updated lineage dictionary with {len(self.lineages)} entries.")
         self.logger.info(f"Still missing taxids after NCBI fetch: {len(set(taxids) - set(self.lineages.keys()))}")
@@ -270,7 +279,131 @@ class NCBITaxonomistWrapper:
                 continue
         return lineage_dict
 
+    def parse_lineage_nodes(self, output: str) -> dict:
+        """
+        intent: Parse ncbi-taxonomist JSON output into ordered root-to-tip lineage nodes preserving duplicate ranks.
+        constraints: Returns only entries with both query and lineage fields; node levels are 1-based root-to-tip; repeated ranks are retained.
+        side-effects: none (pure).
+        """
+        nodes_by_taxid = {}
+        for line in output.splitlines():
+            try:
+                data = json.loads(line)
+                if "query" not in data or "lineage" not in data:
+                    continue
+                nodes = [
+                    {"rank": x["rank"], "name": x["name"], "taxid": int(x["taxid"])}
+                    for x in reversed(data["lineage"])
+                ]
+                for idx, node in enumerate(nodes, start=1):
+                    node["level"] = idx
+                nodes_by_taxid[int(data["query"])] = nodes
+            except json.JSONDecodeError:
+                continue
+        return nodes_by_taxid
+
+    @staticmethod
+    def _nodes_from_lineage_parser(parser: "NCBIlineageParser") -> list[dict[str, object]]:
+        """
+        intent: Convert an NCBIlineageParser (Entrez lineage-string fallback) into ordered root-to-tip nodes.
+        constraints: Retains only non-None parser levels; levels start at 1; taxids are unknown (None).
+        side-effects: none (pure).
+        """
+        nodes = []
+        for idx, rank in enumerate(NCBI_TAXONOMY_LEVELS_EXTENDED, start=1):
+            name = parser.get_level(rank)
+            if name is not None:
+                nodes.append({"rank": rank, "name": name, "taxid": None, "level": idx})
+        return nodes
+
+    def _legacy_lineage_pairs(self, taxid: int) -> list[tuple[str, dict]]:
+        """
+        intent: Reproduce the legacy rank-keyed lineage ordering used by score calculations.
+        constraints: Reads only self.lineages; returns rank-key/info pairs ordered root-to-tip by stored level.
+        side-effects: none (pure).
+        """
+        lineage = self.lineages.get(taxid, {})
+        return sorted(lineage.items(), key=lambda x: x[1]["level"])
+
+    def _legacy_relative_score(self, taxid1: int, taxid2: int) -> float:
+        """
+        intent: Preserve the existing relative-lineage score computation while labels are corrected separately.
+        constraints: Requires both taxids in self.lineages; uses the same rank-map and mismatch-level formula as before.
+        side-effects: none (pure).
+        """
+        min_levels = min(
+            min([x["level"] for x in self.lineages[taxid1].values()]),
+            min([x["level"] for x in self.lineages[taxid2].values()]),
+        )
+        if min_levels == 0:
+            lineage1 = self._legacy_lineage_pairs(taxid1)
+            lineage2 = self._legacy_lineage_pairs(taxid2)
+            score, _ = compare_lineages(
+                "; ".join([info["name"] for _, info in lineage1]),
+                "; ".join([info["name"] for _, info in lineage2]),
+            )
+            return score
+
+        lineage1 = self._legacy_lineage_pairs(taxid1)
+        for rank, info in lineage1:
+            if self.get_level(taxid2, rank) != info["name"]:
+                return (info.get("level", 0) - 1) / len(lineage1) if lineage1 else 0.0
+        return 1.0
+
+    @staticmethod
+    def _standard_rank_label(nodes: list[dict[str, object]]) -> str | None:
+        """
+        intent: Return the deepest standard taxonomic rank at or above a shared lineage node.
+        constraints: Accepts root-to-tip nodes; returns the first standard rank found walking toward the root, or None.
+        side-effects: none (pure).
+        """
+        for node in reversed(nodes):
+            rank = str(node.get("rank", "")).strip().lower()
+            if rank in STANDARD_LINEAGE_RANKS:
+                return rank
+        return None
+
+    def _deepest_shared_standard_rank(self, taxid1: int, taxid2: int) -> str | None:
+        """
+        intent: Label a pair of taxa by the deepest standard rank shared after comparing full ordered lineages.
+        constraints: Uses ordered lineage_nodes when available (retaining duplicate ranks); falls back to legacy rank maps; maps nonstandard shared nodes to nearest standard ancestor.
+        side-effects: none (pure).
+        """
+        nodes1 = self.lineage_nodes.get(taxid1)
+        nodes2 = self.lineage_nodes.get(taxid2)
+        if nodes1 and nodes2:
+            shared = []
+            for left, right in zip(nodes1, nodes2):
+                left_tid = left.get("taxid")
+                right_tid = right.get("taxid")
+                if left_tid is not None and right_tid is not None:
+                    same = int(left_tid) == int(right_tid)
+                else:
+                    same = (
+                        str(left.get("rank", "")).strip().lower() == str(right.get("rank", "")).strip().lower()
+                        and left.get("name") == right.get("name")
+                    )
+                if not same:
+                    break
+                shared.append(left)
+            if shared:
+                return self._standard_rank_label(shared)
+            return None
+
+        legacy1 = self._legacy_lineage_pairs(taxid1)
+        legacy2 = self._legacy_lineage_pairs(taxid2)
+        shared = []
+        for (rank1, info1), (rank2, info2) in zip(legacy1, legacy2):
+            if rank1 == rank2 and info1["name"] == info2["name"]:
+                shared.append({"rank": rank1, "name": info1["name"]})
+            else:
+                break
+        return self._standard_rank_label(shared) if shared else None
+
     def get_name(self, taxid: int) -> str | None:
+        nodes = self.lineage_nodes.get(taxid)
+        if nodes:
+            return nodes[-1]["name"]
         if taxid not in self.lineages:
             return None
         lineage = self.lineages.get(taxid, {})
@@ -285,6 +418,9 @@ class NCBITaxonomistWrapper:
         return self.lineages.get(taxid, {}).get(level, {}).get("name", None)
 
     def get_lineage(self, taxid: int) -> list:
+        nodes = self.lineage_nodes.get(taxid)
+        if nodes:
+            return [(node["rank"], node["name"]) for node in nodes]
         if taxid not in self.lineages:
             return []
         lineage = self.lineages.get(taxid, {})
@@ -297,24 +433,9 @@ class NCBITaxonomistWrapper:
         if taxid2 not in self.lineages:
             return 0.0, None
 
-        min_levels = min(
-            min([x["level"] for x in self.lineages[taxid1].values()]),
-            min([x["level"] for x in self.lineages[taxid2].values()]),
-        )
-
-        if min_levels == 0:
-            lineage1 = self.get_lineage(taxid1)
-            lineage2 = self.get_lineage(taxid2)
-            tax, level = compare_lineages("; ".join([x[1] for x in lineage1]), "; ".join([x[1] for x in lineage2]))
-            return tax, level
-
-        lineage1 = sorted(self.lineages[taxid1].items(), key=lambda x: x[1]["level"])
-
-        for tax, level in lineage1:
-            if self.get_level(taxid2, tax) != level["name"]:
-                return (level.get("level", 0) - 1) / len(lineage1), tax
-
-        return 1.0, lineage1[-1][0] if lineage1 else None
+        score = self._legacy_relative_score(taxid1, taxid2)
+        label = self._deepest_shared_standard_rank(taxid1, taxid2)
+        return score, label
 
     @staticmethod
     def level_is_atleast(level: str, threshold_level="species") -> bool:

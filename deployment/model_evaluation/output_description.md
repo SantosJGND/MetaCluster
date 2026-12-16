@@ -819,3 +819,16 @@ The analysis scripts under `analysis_scripts/` (`composition_model_comparison.py
 pipelines and are **not** documented here — see
 [`analysis_scripts/README.md`](analysis_scripts/README.md) and
 [`analysis_scripts/documentation/`](analysis_scripts/documentation/).
+
+## Known taxon exclusion (2026-12-16)
+
+Two viral input taxa are excluded explicitly from all evaluation and training analyses because they were completely unmapped in the 219-dataset held-out export:
+
+- **12082 — Poliovirus:** 47/47 TP occurrences had `coverage = 0`; median mutation rate 0.128; median simulated reads 30,131; 16/47 at the 10-read floor.
+- **3052310 — Lassa virus:** 39/39 TP occurrences had `coverage = 0`; median mutation rate 0.116; median simulated reads 15,218; 13/39 at the 10-read floor.
+
+Both had `n_clean_matches = 1` and no covered same-species alternative leaf; together they account for 86/195 (44.1%) of zero-coverage TP rows. `n_clean_matches = 1` means these are not cases where a covered alternative was skipped.
+
+Implementation: `metagenomics_utils/taxon_exclusions.py` defines the explicit `EXCLUDED_TAXIDS = {12082, 3052310}`. The exclusion filters input truth, m-stats/leaf rows keyed by `best_match_taxid`, clade result rows keyed by `best_taxid_match`, recall/clade metrics, and EDA extraction. It is also part of `ModelTrainer._compute_cache_key`, so old training caches are invalidated and both training and evaluation are rerun on the same filtered taxon set.
+
+**Next-analysis reminder:** re-check mapping/coverage for 12082 and 3052310 before the next run; if still completely unmapped, keep the explicit exclusion and check whether any other input taxa now meet the same criterion. Update this file and the code list/CHANGELOG accordingly.

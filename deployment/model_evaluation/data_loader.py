@@ -16,6 +16,7 @@ from metagenomics_utils.ncbi_tools import (
     resolve_species_truth_taxids,
     resolve_tax_class,
 )
+from metagenomics_utils.taxon_exclusions import filter_input_taxids
 
 logger = logging.getLogger(__name__)
 
@@ -113,7 +114,7 @@ def retrieve_simulation_input(study_output_filepath: str) -> pd.DataFrame:
             logger.debug(f"Input file not found for {data_set_name}, skipping")
             continue
 
-        df = pd.read_csv(output_filepath, sep="\t")
+        df = filter_input_taxids(pd.read_csv(output_filepath, sep="\t"))
 
         df["data_set"] = data_set_name.replace("_plan", "")
         if df.empty:

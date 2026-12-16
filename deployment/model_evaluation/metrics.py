@@ -8,6 +8,12 @@ import logging
 
 import pandas as pd
 
+from metagenomics_utils.taxon_exclusions import (
+    filter_excluded_clade_results,
+    filter_excluded_mstats,
+    filter_input_taxids,
+)
+
 logger = logging.getLogger(__name__)
 
 
@@ -224,6 +230,10 @@ def compute_purity(m_stats_matrix: pd.DataFrame, is_trash_column: str = "is_tras
     total = len(m_stats_matrix)
     if total == 0:
         return 0.0, 0.0, 0.0
+    m_stats_matrix = filter_excluded_mstats(m_stats_matrix)
+    total = len(m_stats_matrix)
+    if total == 0:
+        return 0.0, 0.0, 0.0
 
     raw = len(m_stats_matrix[m_stats_matrix[is_trash_column] == False]) / total
     raw_best_match = (
@@ -251,6 +261,10 @@ def compute_mstats_precision(m_stats_matrix: pd.DataFrame, input_summary: pd.Dat
     Returns:
         Overall precision value
     """
+    if len(m_stats_matrix) == 0:
+        return 0.0
+    m_stats_matrix = filter_excluded_mstats(m_stats_matrix)
+    input_summary = filter_input_taxids(input_summary)
     if len(m_stats_matrix) == 0:
         return 0.0
     unique_matches = m_stats_matrix.dropna(subset=["best_match_taxid"])
@@ -290,6 +304,8 @@ def compute_recall(
     Returns:
         Tuple of (recall_raw, recall_cov_filtered, clade_recall, recall_filtered_leaves)
     """
+    input_summary = filter_input_taxids(input_summary)
+    clean_m_stats = filter_excluded_mstats(clean_m_stats)
     input_taxids = set(input_summary["taxid"].unique())
     unique_taxids = len(input_taxids)
 
@@ -327,6 +343,8 @@ def compute_clade_recall(results_df: pd.DataFrame, input_summary: pd.DataFrame) 
     Returns:
         Recall value
     """
+    input_summary = filter_input_taxids(input_summary)
+    results_df = filter_excluded_clade_results(results_df)
     input_taxids = set(input_summary["taxid"].unique())
     unique_taxids = len(input_taxids)
     if unique_taxids == 0:

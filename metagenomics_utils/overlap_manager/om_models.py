@@ -34,6 +34,7 @@ from metagenomics_utils.overlap_manager.node_stats import (
     node_total_true_leaves,
     normalize_by_taxlevel,
 )
+from metagenomics_utils.taxon_exclusions import filter_excluded_clade_results, filter_input_taxids
 
 logger = logging.getLogger(__name__)
 
@@ -2815,11 +2816,14 @@ def calculate_clade_precision(result_df, input_summary=None):
     When input_summary is provided, computes intersection-based precision:
     |predicted_taxids ∩ input_taxids| / |predicted_taxids|.
     Otherwise falls back to legacy behavior (fraction of predictions with a match).
+    Rows in taxon_exclusions.EXCLUDED_TAXIDS are removed from both inputs.
     """
 
+    result_df = filter_excluded_clade_results(result_df)
     n_predicted = result_df.drop_duplicates(subset=["node", "best_taxid_match"])
 
     if input_summary is not None:
+        input_summary = filter_input_taxids(input_summary)
         input_taxids = set(input_summary["taxid"].unique())
         predicted_taxids = set(n_predicted["best_taxid_match"].dropna().astype(int).unique())
         if len(predicted_taxids) == 0:
